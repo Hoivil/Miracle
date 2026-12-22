@@ -89,7 +89,7 @@
       <p>a small constellation, made for this moment</p>
     </div>
   </div>
-  <button class="sound-btn" id="soundBtn" type="button" aria-pressed="false" aria-label="Toggle ambient sound">sound</button>
+  <button class="sound-btn on" id="soundBtn" type="button" aria-pressed="true" aria-label="Toggle ambient sound">sound on</button>
   <div class="sig">click to weave another &middot; move to stir &middot; sound for ambience</div>
 
   <script>
@@ -312,6 +312,7 @@
 
       // --- Ambient sound (Web Audio, no external files) ---
       let audio = null;
+      let soundWanted = true; // on by default; browsers still require a first gesture to begin audio
       function createAmbient() {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const ac = new AudioCtx();
@@ -342,10 +343,6 @@
         const delayTone = ac.createBiquadFilter();
         delayTone.type = 'lowpass';
         delayTone.frequency.value = 1800;
-
-        // subtle stereo drift via two panners (if supported)
-        const merger = ac.createGain();
-        merger.gain.value = 1;
 
         // route: voices -> filter -> master -> destination
         //                        \-> delay -> feedback -> delayTone -> filter
@@ -417,32 +414,44 @@
         return { ac, master, filter, lfo, lfoGain, delay, feedback, voices, noise, noiseGain, noiseFilter };
       }
 
-      async function toggleSound() {
+      function syncSoundButton() {
         const btn = document.getElementById('soundBtn');
-        if (!audio) {
-          audio = createAmbient();
-        }
-        const { ac, master } = audio;
-        if (ac.state === 'suspended') await ac.resume();
+        btn.classList.toggle('on', soundWanted);
+        btn.setAttribute('aria-pressed', soundWanted ? 'true' : 'false');
+        btn.textContent = soundWanted ? 'sound on' : 'sound';
+      }
 
+      async function ensureSoundStarted() {
+        if (!soundWanted) return;
+        if (!audio) audio = createAmbient();
+        const { ac, master } = audio;
+        if (ac.state === 'suspended') {
+          try { await ac.resume(); } catch (e) { return; }
+        }
         const now = ac.currentTime;
-        const isOn = master.gain.value > 0.01;
-        master.gain.cancelScheduledValues(now);
-        if (isOn) {
-          // fade out
-          master.gain.setValueAtTime(Math.max(master.gain.value, 0.0001), now);
-          master.gain.exponentialRampToValueAtTime(0.0001, now + 1.2);
-          btn.classList.remove('on');
-          btn.setAttribute('aria-pressed', 'false');
-          btn.textContent = 'sound';
-        } else {
-          // fade in
+        // fade in only if still effectively silent
+        if (master.gain.value < 0.01) {
+          master.gain.cancelScheduledValues(now);
           master.gain.setValueAtTime(0.0001, now);
           master.gain.exponentialRampToValueAtTime(0.22, now + 2.5);
-          btn.classList.add('on');
-          btn.setAttribute('aria-pressed', 'true');
-          btn.textContent = 'sound on';
         }
+        syncSoundButton();
+      }
+
+      async function toggleSound() {
+        soundWanted = !soundWanted;
+        if (!soundWanted) {
+          if (audio) {
+            const { ac, master } = audio;
+            const now = ac.currentTime;
+            master.gain.cancelScheduledValues(now);
+            master.gain.setValueAtTime(Math.max(master.gain.value, 0.0001), now);
+            master.gain.exponentialRampToValueAtTime(0.0001, now + 1.2);
+          }
+          syncSoundButton();
+          return;
+        }
+        await ensureSoundStarted();
       }
 
       window.addEventListener('resize', resize);
@@ -457,6 +466,13 @@
         e.stopPropagation();
         toggleSound();
       });
+
+      // Sound is "on" by default, but browsers require a user gesture before audio can play.
+      // Start it on the first interaction.
+      const kickSound = () => { ensureSoundStarted(); };
+      window.addEventListener('pointerdown', kickSound, { passive: true });
+      window.addEventListener('keydown', kickSound);
+      window.addEventListener('touchstart', kickSound, { passive: true });
 
       resize();
       spawn(N, null, null, true);
