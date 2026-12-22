@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Miracle</title>
+  <style>
+    :root { color-scheme: dark; }
+    html, body { height: 100%; margin: 0; overflow: hidden; background: #05070f; font-family: "Georgia", "Times New Roman", serif; }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    .veil {
+      position: fixed; inset: 0; pointer-events: none;
+      background:
+        radial-gradient(1200px 800px at 20% 20%, rgba(120, 180, 255, 0.12), transparent 60%),
+        radial-gradient(900px 700px at 80% 70%, rgba(255, 140, 200, 0.10), transparent 60%),
+        radial-gradient(700px 500px at 50% 90%, rgba(120, 255, 200, 0.08), transparent 60%);
+      mix-blend-mode: screen;
+    }
+    .message {
+      position: fixed; inset: 0; display: grid; place-items: center; text-align: center;
+      padding: 2rem; pointer-events: none;
+    }
+    .message .inner {
+      animation: breathe 8s ease-in-out infinite;
+      filter: drop-shadow(0 0 30px rgba(180, 220, 255, 0.25));
+    }
+    h1 {
+      margin: 0;
+      font-weight: 400;
+      letter-spacing: 0.22em;
+      font-size: clamp(2.2rem, 7vw, 5.5rem);
+      color: rgba(245, 248, 255, 0.92);
+      text-transform: uppercase;
+      text-indent: 0.22em;
+    }
+    p {
+      margin: 1.1rem 0 0;
+      font-size: clamp(0.9rem, 2.2vw, 1.15rem);
+      letter-spacing: 0.35em;
+      color: rgba(210, 225, 255, 0.65);
+      text-transform: lowercase;
+      text-indent: 0.35em;
+    }
+    .sig {
+      position: fixed; bottom: 18px; left: 0; right: 0; text-align: center;
+      font-size: 11px; letter-spacing: 0.3em; color: rgba(200, 215, 240, 0.28);
+      text-transform: uppercase; pointer-events: none;
+    }
+    .sound-btn {
+      position: fixed; top: 18px; right: 18px;
+      background: rgba(255,255,255,0.04);
+      color: rgba(220, 232, 255, 0.7);
+      border: 1px solid rgba(200, 220, 255, 0.18);
+      border-radius: 999px;
+      padding: 10px 16px;
+      font: 11px/1 "Georgia", "Times New Roman", serif;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      transition: background 0.4s ease, color 0.4s ease, border-color 0.4s ease, box-shadow 0.4s ease;
+      z-index: 10;
+    }
+    .sound-btn:hover {
+      background: rgba(255,255,255,0.09);
+      color: rgba(245, 248, 255, 0.95);
+      border-color: rgba(200, 220, 255, 0.35);
+      box-shadow: 0 0 24px rgba(140, 180, 255, 0.12);
+    }
+    .sound-btn.on {
+      color: rgba(235, 245, 255, 0.95);
+      border-color: rgba(170, 210, 255, 0.4);
+      box-shadow: 0 0 30px rgba(140, 190, 255, 0.18);
+      background: rgba(140, 180, 255, 0.08);
+    }
+    @keyframes breathe {
+      0%, 100% { transform: translateY(0px) scale(1); opacity: 0.92; }
+      50% { transform: translateY(-6px) scale(1.01); opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="veil"></div>
+  <div class="message">
+    <div class="inner">
+      <h1>Miracle</h1>
+      <p>a small constellation, made for this moment</p>
+    </div>
+  </div>
+  <button class="sound-btn" id="soundBtn" type="button" aria-pressed="false" aria-label="Toggle ambient sound">sound</button>
+  <div class="sig">click to weave another &middot; move to stir &middot; sound for ambience</div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById('c');
+      const ctx = canvas.getContext('2d');
+      let W = 0, H = 0, DPR = Math.min(2, window.devicePixelRatio || 1);
+      let particles = [];
+      const N = 180;
+      const mouse = { x: -9999, y: -9999, active: false };
+      let t = 0;
+
+      function resize() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        canvas.width = Math.floor(W * DPR);
+        canvas.height = Math.floor(H * DPR);
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      }
+
+      function rand(a, b) { return a + Math.random() * (b - a); }
+
+      function palette() {
+        const hues = [200, 220, 260, 170, 320, 45];
+        return hues[Math.floor(Math.random() * hues.length)];
+      }
+
+      function makeParticle(burstX, burstY) {
+        const angle = rand(0, Math.PI * 2);
+        const speed = burstX != null ? rand(0.5, 4.5) : rand(0.05, 0.45);
+        return {
+          x: burstX != null ? burstX : rand(0, W),
+          y: burstY != null ? burstY : rand(0, H),
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          r: rand(0.6, 2.4),
+          hue: palette(),
+          a: rand(0.25, 0.85),
+          tw: rand(0.4, 1.6),
+          ph: rand(0, Math.PI * 2)
+        };
+      }
+
+      const MAX_PARTICLES = 720;
+      function spawn(count, burstX, burstY, replace) {
+        if (replace) particles = [];
+        for (let i = 0; i < count; i++) particles.push(makeParticle(burstX, burstY));
+        // keep the oldest connections alive, but cap growth so the moment stays gentle
+        if (particles.length > MAX_PARTICLES) {
+          particles.splice(0, particles.length - MAX_PARTICLES);
+        }
+      }
+
+      function step() {
+        t += 0.008;
+        ctx.clearRect(0, 0, W, H);
+
+        // soft vignette backdrop
+        const g = ctx.createRadialGradient(W * 0.5, H * 0.45, Math.min(W,H) * 0.05, W * 0.5, H * 0.5, Math.max(W,H) * 0.75);
+        g.addColorStop(0, '#0b1022');
+        g.addColorStop(1, '#04060d');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+
+        // aurora ribbons
+        for (let k = 0; k < 3; k++) {
+          ctx.beginPath();
+          const yBase = H * (0.28 + k * 0.18);
+          for (let x = -50; x <= W + 50; x += 18) {
+            const y = yBase
+              + Math.sin(x * 0.004 + t * (0.8 + k * 0.2) + k) * (28 + k * 10)
+              + Math.sin(x * 0.011 - t * 0.6 + k * 1.7) * (14 + k * 6);
+            if (x === -50) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          const hue = [195, 275, 150][k];
+          ctx.strokeStyle = `hsla(${hue}, 70%, 68%, ${0.035 + k * 0.01})`;
+          ctx.lineWidth = 60 + k * 20;
+          ctx.lineCap = 'round';
+          ctx.filter = 'blur(18px)';
+          ctx.stroke();
+          ctx.filter = 'none';
+        }
+
+        // update & draw particles
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+
+          // gentle drift field
+          p.vx += Math.cos(t + p.y * 0.002 + p.ph) * 0.002;
+          p.vy += Math.sin(t * 0.9 + p.x * 0.002 + p.ph) * 0.002;
+
+          // mouse stir
+          if (mouse.active) {
+            const dx = p.x - mouse.x;
+            const dy = p.y - mouse.y;
+            const d2 = dx*dx + dy*dy;
+            const r = 160;
+            if (d2 < r*r && d2 > 0.01) {
+              const d = Math.sqrt(d2);
+              const f = (1 - d / r) * 0.35;
+              p.vx += (dx / d) * f;
+              p.vy += (dy / d) * f;
+            }
+          }
+
+          // friction & move
+          p.vx *= 0.985;
+          p.vy *= 0.985;
+          p.x += p.vx;
+          p.y += p.vy;
+
+          // wrap
+          if (p.x < -20) p.x = W + 20;
+          if (p.x > W + 20) p.x = -20;
+          if (p.y < -20) p.y = H + 20;
+          if (p.y > H + 20) p.y = -20;
+
+          const twinkle = 0.6 + 0.4 * Math.sin(t * 2.2 * p.tw + p.ph);
+          const alpha = p.a * twinkle;
+
+          // glow
+          const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 8);
+          grad.addColorStop(0, `hsla(${p.hue}, 80%, 80%, ${alpha})`);
+          grad.addColorStop(0.4, `hsla(${p.hue}, 80%, 65%, ${alpha * 0.35})`);
+          grad.addColorStop(1, `hsla(${p.hue}, 80%, 60%, 0)`);
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r * 8, 0, Math.PI * 2);
+          ctx.fill();
+
+          // core
+          ctx.fillStyle = `hsla(${p.hue}, 90%, 92%, ${Math.min(1, alpha + 0.2)})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // constellation lines
+        ctx.lineWidth = 0.6;
+        for (let i = 0; i < particles.length; i++) {
+          const a = particles[i];
+          let links = 0;
+          for (let j = i + 1; j < particles.length && links < 2; j++) {
+            const b = particles[j];
+            const dx = a.x - b.x;
+            const dy = a.y - b.y;
+            const d2 = dx*dx + dy*dy;
+            const max = 130;
+            if (d2 < max*max) {
+              const d = Math.sqrt(d2);
+              const alpha = (1 - d / max) * 0.18;
+              ctx.strokeStyle = `rgba(180, 210, 255, ${alpha})`;
+              ctx.beginPath();
+              ctx.moveTo(a.x, a.y);
+              ctx.lineTo(b.x, b.y);
+              ctx.stroke();
+              links++;
+            }
+          }
+        }
+
+        // a few shooting stars
+        if (Math.random() < 0.008) spawnShootingStar();
+        drawShootingStars();
+
+        requestAnimationFrame(step);
+      }
+
+      const shooting = [];
+      function spawnShootingStar() {
+        const fromLeft = Math.random() < 0.5;
+        shooting.push({
+          x: fromLeft ? rand(-50, W * 0.3) : rand(W * 0.7, W + 50),
+          y: rand(-20, H * 0.35),
+          vx: fromLeft ? rand(5, 9) : rand(-9, -5),
+          vy: rand(1.5, 3.5),
+          life: 1,
+          decay: rand(0.008, 0.014)
+        });
+      }
+      function drawShootingStars() {
+        for (let i = shooting.length - 1; i >= 0; i--) {
+          const s = shooting[i];
+          const tailX = s.x - s.vx * 6;
+          const tailY = s.y - s.vy * 6;
+          const grad = ctx.createLinearGradient(s.x, s.y, tailX, tailY);
+          grad.addColorStop(0, `rgba(255,255,255,${0.9 * s.life})`);
+          grad.addColorStop(1, `rgba(180,210,255,0)`);
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(s.x, s.y);
+          ctx.lineTo(tailX, tailY);
+          ctx.stroke();
+
+          // when a falling star passes through, it stirs the structures it touches
+          const impactR = 70;
+          for (let j = 0; j < particles.length; j++) {
+            const p = particles[j];
+            const dx = p.x - s.x;
+            const dy = p.y - s.y;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < impactR * impactR && d2 > 0.01) {
+              const d = Math.sqrt(d2);
+              const force = (1 - d / impactR) * 0.55 * s.life;
+              // carry some of the star's momentum, plus a gentle outward ripple
+              p.vx += s.vx * force * 0.12 + (dx / d) * force * 0.35;
+              p.vy += s.vy * force * 0.12 + (dy / d) * force * 0.35;
+              // a little flare when struck
+              p.a = Math.min(1, p.a + force * 0.08);
+            }
+          }
+
+          s.x += s.vx;
+          s.y += s.vy;
+          s.life -= s.decay;
+          if (s.life <= 0 || s.x < -200 || s.x > W + 200 || s.y > H + 200) shooting.splice(i, 1);
+        }
+      }
+
+      // --- Ambient sound (Web Audio, no external files) ---
+      let audio = null;
+      function createAmbient() {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ac = new AudioCtx();
+
+        const master = ac.createGain();
+        master.gain.value = 0.0001;
+
+        // gentle lowpass to soften everything
+        const filter = ac.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 1400;
+        filter.Q.value = 0.2;
+
+        // slow filter drift
+        const lfo = ac.createOscillator();
+        const lfoGain = ac.createGain();
+        lfo.type = 'sine';
+        lfo.frequency.value = 0.06;
+        lfoGain.gain.value = 220;
+        lfo.connect(lfoGain);
+        lfoGain.connect(filter.frequency);
+
+        // a soft "space" delay
+        const delay = ac.createDelay(2.0);
+        delay.delayTime.value = 0.52;
+        const feedback = ac.createGain();
+        feedback.gain.value = 0.38;
+        const delayTone = ac.createBiquadFilter();
+        delayTone.type = 'lowpass';
+        delayTone.frequency.value = 1800;
+
+        // subtle stereo drift via two panners (if supported)
+        const merger = ac.createGain();
+        merger.gain.value = 1;
+
+        // route: voices -> filter -> master -> destination
+        //                        \-> delay -> feedback -> delayTone -> filter
+        filter.connect(master);
+        filter.connect(delay);
+        delay.connect(feedback);
+        feedback.connect(delayTone);
+        delayTone.connect(delay);
+        delayTone.connect(master);
+        master.connect(ac.destination);
+
+        // a quiet high shimmer bed (very soft noise through bandpass)
+        const noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+        const data = noiseBuf.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+        const noise = ac.createBufferSource();
+        noise.buffer = noiseBuf;
+        noise.loop = true;
+        const noiseFilter = ac.createBiquadFilter();
+        noiseFilter.type = 'bandpass';
+        noiseFilter.frequency.value = 2200;
+        noiseFilter.Q.value = 8;
+        const noiseGain = ac.createGain();
+        noiseGain.gain.value = 0.012;
+        noise.connect(noiseFilter);
+        noiseFilter.connect(noiseGain);
+        noiseGain.connect(master);
+
+        // warm pad: A major / add9 feel (A2, E3, A3, C#4, E4, B4)
+        const notes = [110, 164.81, 220, 277.18, 329.63, 493.88];
+        const voices = notes.map((freq, i) => {
+          const o1 = ac.createOscillator();
+          const o2 = ac.createOscillator();
+          o1.type = 'sine';
+          o2.type = 'triangle';
+          // gentle detune for warmth
+          o1.frequency.value = freq;
+          o2.frequency.value = freq;
+          o1.detune.value = rand(-7, 7);
+          o2.detune.value = rand(-7, 7) + (i % 2 === 0 ? 4 : -4);
+
+          const g = ac.createGain();
+          // lower notes slightly louder, highs very soft
+          const level = 0.035 / (1 + i * 0.35);
+          g.gain.value = level;
+
+          // individual slow tremolo
+          const trem = ac.createOscillator();
+          const tremGain = ac.createGain();
+          trem.type = 'sine';
+          trem.frequency.value = rand(0.03, 0.09);
+          tremGain.gain.value = level * 0.35;
+          trem.connect(tremGain);
+          tremGain.connect(g.gain);
+
+          o1.connect(g);
+          o2.connect(g);
+          g.connect(filter);
+
+          o1.start();
+          o2.start();
+          trem.start();
+          return { o1, o2, trem, g, base: level };
+        });
+
+        lfo.start();
+        noise.start();
+
+        return { ac, master, filter, lfo, lfoGain, delay, feedback, voices, noise, noiseGain, noiseFilter };
+      }
+
+      async function toggleSound() {
+        const btn = document.getElementById('soundBtn');
+        if (!audio) {
+          audio = createAmbient();
+        }
+        const { ac, master } = audio;
+        if (ac.state === 'suspended') await ac.resume();
+
+        const now = ac.currentTime;
+        const isOn = master.gain.value > 0.01;
+        master.gain.cancelScheduledValues(now);
+        if (isOn) {
+          // fade out
+          master.gain.setValueAtTime(Math.max(master.gain.value, 0.0001), now);
+          master.gain.exponentialRampToValueAtTime(0.0001, now + 1.2);
+          btn.classList.remove('on');
+          btn.setAttribute('aria-pressed', 'false');
+          btn.textContent = 'sound';
+        } else {
+          // fade in
+          master.gain.setValueAtTime(0.0001, now);
+          master.gain.exponentialRampToValueAtTime(0.22, now + 2.5);
+          btn.classList.add('on');
+          btn.setAttribute('aria-pressed', 'true');
+          btn.textContent = 'sound on';
+        }
+      }
+
+      window.addEventListener('resize', resize);
+      window.addEventListener('pointermove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.active = true; });
+      window.addEventListener('pointerleave', () => { mouse.active = false; });
+      window.addEventListener('click', (e) => {
+        if (e.target.closest('#soundBtn')) return;
+        // keep the old structures, and let the new ones join them
+        spawn(90, e.clientX, e.clientY, false);
+      });
+      document.getElementById('soundBtn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleSound();
+      });
+
+      resize();
+      spawn(N, null, null, true);
+      requestAnimationFrame(step);
+    })();
+  </script>
+</body>
+</html>
